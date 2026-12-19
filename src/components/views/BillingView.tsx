@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   Search, 
   Send, 
@@ -11,7 +11,8 @@ import {
   FileText,
   Plus
 } from 'lucide-react';
-import type { UtilityBill, PaymentStatus } from '../../types';
+import type { UtilityBill, PaymentStatus, Room } from '../../types';
+import { admin, assetUrl } from '../../api';
 
 export type NewBillInput = Omit<UtilityBill, 'id'>;
 
@@ -19,15 +20,19 @@ interface BillingViewProps {
   bills: UtilityBill[];
   onApproveBill: (billId: string) => void;
   onRejectBill: (billId: string) => void;
-  /** สร้างบิลใหม่ (parent ต้องสร้าง id และ push เข้า state) */
   onCreateBill: (bill: NewBillInput) => void;
   activeVerificationBill?: UtilityBill | null;
   onCloseVerificationModal: () => void;
 }
 
-const WATER_RATE = 18;
-const ELEC_RATE = 8;
-const MONTH_OPTIONS = ['กุมภาพันธ์ 2569', 'มกราคม 2569', 'ธันวาคม 2568'];
+const MONTH_OPTIONS = [
+  'พฤศจิกายน 2569',
+  'ตุลาคม 2569',
+  'กันยายน 2569',
+  'กุมภาพันธ์ 2569',
+  'มกราคม 2569',
+  'ธันวาคม 2568',
+];
 
 interface BillForm {
   roomNumber: string;
@@ -41,16 +46,16 @@ interface BillForm {
   commonFee: string;
 }
 
-const emptyForm = (month: string): BillForm => ({
+const emptyForm = (month: string, defaultCommon = '300'): BillForm => ({
   roomNumber: '',
   residentName: '',
   month,
   rentAmount: '',
-  waterPrev: '',
+  waterPrev: '0',
   waterCurr: '',
-  elecPrev: '',
+  elecPrev: '0',
   elecCurr: '',
-  commonFee: '',
+  commonFee: defaultCommon,
 });
 
 const num = (v: string) => (v.trim() === '' ? 0 : Number(v));
@@ -68,20 +73,78 @@ export const BillingView: React.FC<BillingViewProps> = ({
   const [searchTerm, setSearchTerm] = useState('');
   const [inspectBill, setInspectBill] = useState<UtilityBill | null>(activeVerificationBill || null);
 
+  // รายชื่อห้องที่มีผู้พักอาศัยอยู่จริง
+  const [occupiedRooms, setOccupiedRooms] = useState<Room[]>([]);
+
+  // เรตค่าน้ำ-ค่าไฟจากฐานข้อมูล (ค่าเริ่มต้น 18 / 8)
+  const [waterRate, setWaterRate] = useState(18);
+  const [elecRate, setElecRate] = useState(8);
+  const [defaultCommonFee, setDefaultCommonFee] = useState('300');
+
   // สร้างบิลใหม่
   const [showCreate, setShowCreate] = useState(false);
-  const [form, setForm] = useState<BillForm>(emptyForm('กุมภาพันธ์ 2569'));
+  const [form, setForm] = useState<BillForm>(emptyForm('กุมภาพันธ์ 2569', '300'));
   const [formError, setFormError] = useState('');
 
-  React.useEffect(() => {
+  useEffect(() => {
+    admin.settings()
+      .then((s) => {
+        setWaterRate(s.waterRate);
+        setElecRate(s.elecRate);
+        setDefaultCommonFee(String(s.commonFee));
+      })
+      .catch(() => {});
+
+    admin.rooms()
+      .then((rms) => {
+        setOccupiedRooms(rms.filter((r) => r.status === 'occupied' && r.residentName));
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
     if (activeVerificationBill) {
       setInspectBill(activeVerificationBill);
     }
   }, [activeVerificationBill]);
 
-  const openCreate = () => {
-    setForm(emptyForm(selectedMonth));
+  // เมื่อเลือกห้องจาก Dropdown ให้เติมชื่อผู้พัก ค่าเช่า และเลขมิเตอร์ครั้งล่าสุดอัตโนมัติ
+  const applyRoomSelection = (roomNum: string, roomList: Room[], commonFeeVal: string, monthVal: string) => {
+    const selectedRoom = roomList.find((r) => r.roomNumber === roomNum);
+    const latestRoomBill = bills.find((b) => b.roomNumber === roomNum);
+
+    setForm({
+      roomNumber: roomNum,
+      residentName: selectedRoom?.residentName || '',
+      month: monthVal,
+      rentAmount: selectedRoom ? String(selectedRoom.price) : '',
+      waterPrev: latestRoomBill ? String(latestRoomBill.waterCurr) : '0',
+      waterCurr: '',
+      elecPrev: latestRoomBill ? String(latestRoomBill.elecCurr) : '0',
+      elecCurr: '',
+      commonFee: commonFeeVal,
+    });
+  };
+
+  const openCreate = async () => {
     setFormError('');
+    try {
+      const rms = await admin.rooms();
+      const occ = rms.filter((r) => r.status === 'occupied' && r.residentName);
+      setOccupiedRooms(occ);
+
+      if (occ.length > 0) {
+        applyRoomSelection(occ[0].roomNumber, occ, defaultCommonFee, selectedMonth);
+      } else {
+        setForm(emptyForm(selectedMonth, defaultCommonFee));
+      }
+    } catch {
+      if (occupiedRooms.length > 0) {
+        applyRoomSelection(occupiedRooms[0].roomNumber, occupiedRooms, defaultCommonFee, selectedMonth);
+      } else {
+        setForm(emptyForm(selectedMonth, defaultCommonFee));
+      }
+    }
     setShowCreate(true);
   };
 
@@ -95,19 +158,24 @@ export const BillingView: React.FC<BillingViewProps> = ({
     if (formError) setFormError('');
   };
 
+  const handleRoomDropdownChange = (roomNum: string) => {
+    setFormError('');
+    applyRoomSelection(roomNum, occupiedRooms, form.commonFee, form.month);
+  };
+
   // คำนวณยอดจากฟอร์ม
   const waterUnits = Math.max(0, num(form.waterCurr) - num(form.waterPrev));
   const elecUnits = Math.max(0, num(form.elecCurr) - num(form.elecPrev));
-  const previewWater = waterUnits * WATER_RATE;
-  const previewElec = elecUnits * ELEC_RATE;
+  const previewWater = waterUnits * waterRate;
+  const previewElec = elecUnits * elecRate;
   const previewTotal = num(form.rentAmount) + previewWater + previewElec + num(form.commonFee);
 
   const handleCreateBill = () => {
     const roomNumber = form.roomNumber.trim();
     const residentName = form.residentName.trim();
 
-    if (!roomNumber) return setFormError('กรุณากรอกเลขห้อง');
-    if (!residentName) return setFormError('กรุณากรอกชื่อผู้พักอาศัย');
+    if (!roomNumber) return setFormError('กรุณาเลือกเลขห้องที่มีผู้พักอาศัย');
+    if (!residentName) return setFormError('ไม่พบชื่อผู้พักอาศัยในห้องนี้');
     if (form.rentAmount.trim() === '') return setFormError('กรุณากรอกค่าเช่า');
 
     const numericFields: (keyof BillForm)[] = [
@@ -124,7 +192,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
       return setFormError('เลขมิเตอร์ไฟครั้งนี้ต้องไม่น้อยกว่าครั้งก่อน');
     }
     if (bills.some((b) => b.roomNumber === roomNumber && b.month === form.month)) {
-      return setFormError(`ห้อง ${roomNumber} มีบิลรอบ ${form.month} อยู่แล้ว`);
+      return setFormError(`ห้อง ${roomNumber} มีบิลรอบ ${form.month} อยู่แล้ว กรุณาเปลี่ยนรอบบิลเป็นเดือนอื่น`);
     }
 
     const newBill: NewBillInput = {
@@ -134,14 +202,16 @@ export const BillingView: React.FC<BillingViewProps> = ({
       rentAmount: num(form.rentAmount),
       waterPrev: num(form.waterPrev),
       waterCurr: num(form.waterCurr),
+      waterUnitRate: waterRate,
       waterTotal: previewWater,
       elecPrev: num(form.elecPrev),
       elecCurr: num(form.elecCurr),
+      elecUnitRate: elecRate,
       elecTotal: previewElec,
       commonFee: num(form.commonFee),
       grandTotal: previewTotal,
       status: 'unpaid',
-    } as NewBillInput;
+    };
 
     onCreateBill(newBill);
     closeCreate();
@@ -275,9 +345,10 @@ export const BillingView: React.FC<BillingViewProps> = ({
             <tr>
               <th>ห้อง</th>
               <th>ผู้พักอาศัย</th>
+              <th>รอบบิล</th>
               <th>ค่าเช่า</th>
-              <th>ค่าน้ำ ({WATER_RATE} บ./หน่วย)</th>
-              <th>ค่าไฟ ({ELEC_RATE} บ./หน่วย)</th>
+              <th>ค่าน้ำ ({waterRate} บ./หน่วย)</th>
+              <th>ค่าไฟ ({elecRate} บ./หน่วย)</th>
               <th>ค่าส่วนกลาง</th>
               <th>ยอดสุทธิ</th>
               <th>สถานะ</th>
@@ -292,6 +363,9 @@ export const BillingView: React.FC<BillingViewProps> = ({
                 </td>
                 <td>
                   <span className="font-semibold text-slate-800">{bill.residentName}</span>
+                </td>
+                <td>
+                  <span className="text-xs text-slate-600">{bill.month}</span>
                 </td>
                 <td>฿{bill.rentAmount.toLocaleString()}</td>
                 <td>
@@ -333,8 +407,8 @@ export const BillingView: React.FC<BillingViewProps> = ({
                     {(bill.status === 'unpaid' || bill.status === 'overdue') && (
                       <button
                         className="btn-action-msg"
-                        title="ส่งแจ้งเตือนยอดชำระผ่าน LINE OA"
-                        onClick={() => alert(`ส่งการแจ้งเตือนชำระเงินไปยัง LINE OA ห้อง ${bill.roomNumber} เรียบร้อยแล้ว`)}
+                        title="ส่งแจ้งเตือนยอดชำระ"
+                        onClick={() => alert(`ส่งการแจ้งเตือนชำระเงินไปยังห้อง ${bill.roomNumber} เรียบร้อยแล้ว`)}
                       >
                         <Send size={15} />
                       </button>
@@ -358,7 +432,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
                 </div>
                 <div>
                   <h3 className="modal-title">สร้างรายการบิลใหม่</h3>
-                  <p className="modal-sub">กรอกข้อมูลห้อง มิเตอร์น้ำ-ไฟ และค่าใช้จ่าย ระบบคำนวณยอดให้อัตโนมัติ</p>
+                  <p className="modal-sub">เลือกห้องพักที่มีผู้พักอาศัย ระบบดึงข้อมูลชื่อและค่าเช่าให้อัตโนมัติ</p>
                 </div>
               </div>
               <button className="modal-close-btn" onClick={closeCreate}>
@@ -369,32 +443,41 @@ export const BillingView: React.FC<BillingViewProps> = ({
             <div className="modal-body">
               <div className="detail-item-grid">
                 <div className="detail-cell">
-                  <label className="cell-label" htmlFor="bill-room">เลขห้อง *</label>
-                  <input
+                  <label className="cell-label" htmlFor="bill-room">เลือกห้องพัก *</label>
+                  <select
                     id="bill-room"
-                    type="text"
-                    className="table-search-input"
-                    placeholder="เช่น 101"
+                    className="month-selector-dropdown"
+                    style={{ width: '100%' }}
                     value={form.roomNumber}
-                    onChange={(e) => setField('roomNumber', e.target.value)}
-                  />
+                    onChange={(e) => handleRoomDropdownChange(e.target.value)}
+                  >
+                    {occupiedRooms.length === 0 && <option value="">ไม่มีห้องที่มีผู้พักอาศัย</option>}
+                    {occupiedRooms.map((r) => (
+                      <option key={r.id} value={r.roomNumber}>
+                        ห้อง {r.roomNumber} · {r.residentName}
+                      </option>
+                    ))}
+                  </select>
                 </div>
+
                 <div className="detail-cell">
                   <label className="cell-label" htmlFor="bill-name">ชื่อผู้พักอาศัย *</label>
                   <input
                     id="bill-name"
                     type="text"
                     className="table-search-input"
-                    placeholder="เช่น สมชาย ใจดี"
                     value={form.residentName}
                     onChange={(e) => setField('residentName', e.target.value)}
+                    readOnly
                   />
                 </div>
+
                 <div className="detail-cell">
                   <label className="cell-label" htmlFor="bill-month">รอบบิล</label>
                   <select
                     id="bill-month"
                     className="month-selector-dropdown"
+                    style={{ width: '100%' }}
                     value={form.month}
                     onChange={(e) => setField('month', e.target.value)}
                   >
@@ -403,6 +486,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
                     ))}
                   </select>
                 </div>
+
                 <div className="detail-cell">
                   <label className="cell-label" htmlFor="bill-rent">ค่าเช่า (บาท) *</label>
                   <input
@@ -414,6 +498,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
                     onChange={(e) => setField('rentAmount', e.target.value)}
                   />
                 </div>
+
                 <div className="detail-cell">
                   <label className="cell-label" htmlFor="bill-water-prev">มิเตอร์น้ำ ครั้งก่อน</label>
                   <input
@@ -425,6 +510,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
                     onChange={(e) => setField('waterPrev', e.target.value)}
                   />
                 </div>
+
                 <div className="detail-cell">
                   <label className="cell-label" htmlFor="bill-water-curr">มิเตอร์น้ำ ครั้งนี้</label>
                   <input
@@ -432,10 +518,12 @@ export const BillingView: React.FC<BillingViewProps> = ({
                     type="number"
                     min="0"
                     className="table-search-input"
+                    placeholder="กรอกเลขมิเตอร์น้ำปัจจุบัน"
                     value={form.waterCurr}
                     onChange={(e) => setField('waterCurr', e.target.value)}
                   />
                 </div>
+
                 <div className="detail-cell">
                   <label className="cell-label" htmlFor="bill-elec-prev">มิเตอร์ไฟ ครั้งก่อน</label>
                   <input
@@ -447,6 +535,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
                     onChange={(e) => setField('elecPrev', e.target.value)}
                   />
                 </div>
+
                 <div className="detail-cell">
                   <label className="cell-label" htmlFor="bill-elec-curr">มิเตอร์ไฟ ครั้งนี้</label>
                   <input
@@ -454,10 +543,12 @@ export const BillingView: React.FC<BillingViewProps> = ({
                     type="number"
                     min="0"
                     className="table-search-input"
+                    placeholder="กรอกเลขมิเตอร์ไฟปัจจุบัน"
                     value={form.elecCurr}
                     onChange={(e) => setField('elecCurr', e.target.value)}
                   />
                 </div>
+
                 <div className="detail-cell">
                   <label className="cell-label" htmlFor="bill-common">ค่าส่วนกลาง (บาท)</label>
                   <input
@@ -479,11 +570,11 @@ export const BillingView: React.FC<BillingViewProps> = ({
                   <strong>฿{num(form.rentAmount).toLocaleString()}</strong>
                 </div>
                 <div className="breakdown-line">
-                  <span>ค่าน้ำประปา ({waterUnits} หน่วย @ ฿{WATER_RATE}):</span>
+                  <span>ค่าน้ำประปา ({waterUnits} หน่วย @ ฿{waterRate}):</span>
                   <strong>฿{previewWater.toLocaleString()}</strong>
                 </div>
                 <div className="breakdown-line">
-                  <span>ค่าไฟฟ้า ({elecUnits} หน่วย @ ฿{ELEC_RATE}):</span>
+                  <span>ค่าไฟฟ้า ({elecUnits} หน่วย @ ฿{elecRate}):</span>
                   <strong>฿{previewElec.toLocaleString()}</strong>
                 </div>
                 <div className="breakdown-line">
@@ -506,7 +597,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
               <button className="btn-modal-cancel" onClick={closeCreate}>
                 ยกเลิก
               </button>
-              <button className="btn-approve" onClick={handleCreateBill}>
+              <button className="btn-approve" onClick={handleCreateBill} disabled={occupiedRooms.length === 0}>
                 <Check size={18} />
                 <span>สร้างบิล</span>
               </button>
@@ -538,41 +629,55 @@ export const BillingView: React.FC<BillingViewProps> = ({
             </div>
 
             <div className="modal-body slip-modal-split">
-              {/* Left: Slip Mockup */}
+              {/* Left: แสดงรูปสลิปจริงที่ผู้เช่าอัปโหลด */}
               <div className="slip-preview-container">
-                <div className="bank-slip-card">
-                  <div className="slip-bank-header">
-                    <div className="bank-logo-tag">ธนาคารไทยพาณิชย์ (SCB)</div>
-                    <div className="slip-success-badge">โอนเงินสำเร็จ</div>
-                  </div>
-                  <div className="slip-amount-big">
-                    ฿{inspectBill.grandTotal.toLocaleString()}.00
-                  </div>
-                  <div className="slip-date-time">
-                    {inspectBill.paidAt || '20 ก.พ. 2569 - 18:05 น.'}
-                  </div>
-
-                  <div className="slip-transfer-parties">
-                    <div className="transfer-party">
-                      <span className="party-role">จาก:</span>
-                      <span className="party-name">{inspectBill.residentName}</span>
-                      <span className="party-acc">xxx-xxx891-2</span>
+                {inspectBill.slipUrl ? (
+                  <div className="bank-slip-card" style={{ textAlign: 'center' }}>
+                    <div className="slip-bank-header">
+                      <div className="bank-logo-tag">หลักฐานการโอนเงินจากผู้พักอาศัย</div>
+                      <div className="slip-success-badge">รอตรวจสอบ</div>
                     </div>
-                    <div className="transfer-arrow">↓</div>
-                    <div className="transfer-party">
-                      <span className="party-role">ไปยัง:</span>
-                      <span className="party-name">มหาวิทยาลัยราชมงคลธัญบุรี (หอพัก Rmutt Residence)</span>
-                      <span className="party-acc">พร้อมเพย์ 0105556098765</span>
+                    <img
+                      src={assetUrl(inspectBill.slipUrl)}
+                      alt="สลิปโอนเงิน"
+                      style={{
+                        maxHeight: '360px',
+                        width: '100%',
+                        objectFit: 'contain',
+                        borderRadius: '8px',
+                        margin: '12px 0',
+                        border: '1px solid #e2e8f0',
+                      }}
+                    />
+                    <div className="slip-date-time">
+                      ส่งเมื่อ: {inspectBill.paidAt || 'เมื่อสักครู่'}
                     </div>
                   </div>
-
-                  <div className="slip-qr-box">
-                    <div className="slip-qr-mock">
-                      [ QR Code ยืนยันข้อมูลสลิป PromptPay Biller ID ]
+                ) : (
+                  <div className="bank-slip-card">
+                    <div className="slip-bank-header">
+                      <div className="bank-logo-tag">ธนาคารไทยพาณิชย์ (SCB)</div>
+                      <div className="slip-success-badge">โอนเงินสำเร็จ</div>
                     </div>
-                    <div className="slip-ref">Ref: 25690220{inspectBill.roomNumber}8841</div>
+                    <div className="slip-amount-big">
+                      ฿{inspectBill.grandTotal.toLocaleString()}.00
+                    </div>
+                    <div className="slip-date-time">
+                      {inspectBill.paidAt || '20 ก.พ. 2569 - 18:05 น.'}
+                    </div>
+                    <div className="slip-transfer-parties">
+                      <div className="transfer-party">
+                        <span className="party-role">จาก:</span>
+                        <span className="party-name">{inspectBill.residentName}</span>
+                      </div>
+                      <div className="transfer-arrow">↓</div>
+                      <div className="transfer-party">
+                        <span className="party-role">ไปยัง:</span>
+                        <span className="party-name">มหาวิทยาลัยราชมงคลธัญบุรี (หอพัก Rmutt Residence)</span>
+                      </div>
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
 
               {/* Right: Bill Breakdown */}
@@ -585,11 +690,11 @@ export const BillingView: React.FC<BillingViewProps> = ({
                     <strong>฿{inspectBill.rentAmount.toLocaleString()}</strong>
                   </div>
                   <div className="breakdown-line">
-                    <span>ค่าน้ำประปา ({inspectBill.waterCurr - inspectBill.waterPrev} หน่วย @ ฿{WATER_RATE}):</span>
+                    <span>ค่าน้ำประปา ({inspectBill.waterCurr - inspectBill.waterPrev} หน่วย @ ฿{inspectBill.waterUnitRate || waterRate}):</span>
                     <strong>฿{inspectBill.waterTotal.toLocaleString()}</strong>
                   </div>
                   <div className="breakdown-line">
-                    <span>ค่าไฟฟ้า ({inspectBill.elecCurr - inspectBill.elecPrev} หน่วย @ ฿{ELEC_RATE}):</span>
+                    <span>ค่าไฟฟ้า ({inspectBill.elecCurr - inspectBill.elecPrev} หน่วย @ ฿{inspectBill.elecUnitRate || elecRate}):</span>
                     <strong>฿{inspectBill.elecTotal.toLocaleString()}</strong>
                   </div>
                   <div className="breakdown-line">
@@ -613,7 +718,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
                     }}
                   >
                     <Check size={18} />
-                    <span>อนุมัติสลิปและส่งใบเสร็จรับเงินทาง LINE OA</span>
+                    <span>อนุมัติสลิปและออกใบเสร็จรับเงิน</span>
                   </button>
 
                   <button 

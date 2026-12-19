@@ -20,11 +20,12 @@ import {
   Sparkles
 } from 'lucide-react';
 import type { ChatConversation, ChatMessage, Resident, UtilityBill, RepairTicket } from '../../types';
+import { upload, assetUrl, ApiError } from '../../api';
 
 interface AdminChatViewProps {
   conversations: ChatConversation[];
   messages: ChatMessage[];
-  onSendMessage: (roomNumber: string, text: string, imageUrl?: string) => void;
+  onSendMessage: (roomNumber: string, text: string, imageUrl?: string) => Promise<void> | void;
   onUpdateConversationStatus: (convId: string, status: 'open' | 'resolved') => void;
   residents: Resident[];
   bills: UtilityBill[];
@@ -52,26 +53,33 @@ export const AdminChatView: React.FC<AdminChatViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState<'all' | 'unread' | 'repair' | 'parcel' | 'billing'>('all');
   const [inputText, setInputText] = useState('');
-  const [attachedImage, setAttachedImage] = useState<string | null>(null);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [attachedImagePreview, setAttachedImagePreview] = useState<string | null>(null);
+  const [isSending, setIsSending] = useState(false);
   const [showRightDrawer, setShowRightDrawer] = useState(true);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // อัปเดตห้องที่เลือกอัตโนมัติเมื่อโหลดรายการสนทนาครั้งแรก
+  useEffect(() => {
+    if (conversations.length > 0 && !conversations.some(c => c.roomNumber === selectedRoom)) {
+      setSelectedRoom(conversations[0].roomNumber);
+    }
+  }, [conversations, selectedRoom]);
 
   // Auto-scroll to bottom of message list on new messages or room switch
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, selectedRoom]);
 
-  // Current active conversation & resident
   const currentConv = conversations.find(c => c.roomNumber === selectedRoom) || conversations[0];
   const currentResident = residents.find(r => r.roomNumber === selectedRoom);
   const currentBill = bills.find(b => b.roomNumber === selectedRoom);
   const currentRepairs = repairs.filter(r => r.roomNumber === selectedRoom);
 
-  // Messages for the active room
   const roomMessages = messages.filter(m => m.roomNumber === selectedRoom);
 
-  // Filter conversations
   const filteredConversations = conversations.filter(c => {
     const matchesSearch = 
       c.roomNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -87,11 +95,40 @@ export const AdminChatView: React.FC<AdminChatViewProps> = ({
     return true;
   });
 
-  const handleSend = () => {
-    if (!inputText.trim() && !attachedImage) return;
-    onSendMessage(selectedRoom, inputText.trim(), attachedImage || undefined);
-    setInputText('');
-    setAttachedImage(null);
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setSelectedFile(file);
+    setAttachedImagePreview(URL.createObjectURL(file));
+  };
+
+  const clearAttachment = () => {
+    setSelectedFile(null);
+    setAttachedImagePreview(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const handleSend = async () => {
+    if ((!inputText.trim() && !attachedImagePreview) || isSending) return;
+    const textToSend = inputText.trim();
+
+    setIsSending(true);
+    try {
+      let finalImageUrl: string | undefined = undefined;
+      if (selectedFile) {
+        finalImageUrl = await upload(selectedFile, 'admin');
+      } else if (attachedImagePreview) {
+        finalImageUrl = attachedImagePreview;
+      }
+
+      await onSendMessage(selectedRoom, textToSend, finalImageUrl);
+      setInputText('');
+      clearAttachment();
+    } catch (err) {
+      alert(err instanceof ApiError ? err.message : 'ส่งข้อความหรืออัปโหลดรูปภาพไม่สำเร็จ');
+    } finally {
+      setIsSending(false);
+    }
   };
 
   const handleKeyPress = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -113,16 +150,23 @@ export const AdminChatView: React.FC<AdminChatViewProps> = ({
     onSendMessage(selectedRoom, reply);
   };
 
-  const handleMockAttachPhoto = () => {
-    // Sample mock attachment
-    const samplePhotos = [
-      'https://images.unsplash.com/photo-1584622650111-993a426fbf0a?auto=format&fit=crop&w=600&q=80',
-      'https://images.unsplash.com/photo-1549465220-1a8b9238cd48?auto=format&fit=crop&w=600&q=80'
-    ];
-    setAttachedImage(samplePhotos[Math.floor(Math.random() * samplePhotos.length)]);
-  };
-
   const totalUnreadAdmin = conversations.reduce((acc, c) => acc + c.unreadCountForAdmin, 0);
+
+  const todayFormatted = new Date().toLocaleDateString('th-TH', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+
+  if (!currentConv) {
+    return (
+      <div className="admin-chat-page-container" style={{ padding: '48px', textAlign: 'center' }}>
+        <MessageCircle size={48} className="text-slate-300" style={{ margin: '0 auto 12px' }} />
+        <h3 className="text-lg font-bold text-slate-700">ยังไม่มีรายการสนทนาจากผู้พักอาศัย</h3>
+        <p className="text-sm text-slate-500">เมื่อนักศึกษาส่งข้อความเข้ามา รายการแชทจะแสดงที่นี่ทันที</p>
+      </div>
+    );
+  }
 
   return (
     <div className="admin-chat-page-container">
@@ -131,7 +175,6 @@ export const AdminChatView: React.FC<AdminChatViewProps> = ({
         
         {/* ================= COLUMN 1: CONVERSATIONS LIST ================= */}
         <aside className="chat-conversations-sidebar">
-          {/* Header */}
           <div className="conv-sidebar-header">
             <div className="conv-title-row">
               <div className="conv-title-group">
@@ -145,7 +188,6 @@ export const AdminChatView: React.FC<AdminChatViewProps> = ({
               )}
             </div>
 
-            {/* Search Input */}
             <div className="conv-search-box">
               <Search size={16} className="conv-search-icon" />
               <input
@@ -162,7 +204,6 @@ export const AdminChatView: React.FC<AdminChatViewProps> = ({
               )}
             </div>
 
-            {/* Filter Tabs */}
             <div className="conv-filter-tabs">
               <button
                 className={`conv-tab-btn ${activeTab === 'all' ? 'active' : ''}`}
@@ -197,7 +238,6 @@ export const AdminChatView: React.FC<AdminChatViewProps> = ({
             </div>
           </div>
 
-          {/* Conversations Scroll Area */}
           <div className="conv-list-container">
             {filteredConversations.length === 0 ? (
               <div className="conv-empty-state">
@@ -259,7 +299,6 @@ export const AdminChatView: React.FC<AdminChatViewProps> = ({
 
         {/* ================= COLUMN 2: ACTIVE CHAT ROOM ================= */}
         <main className="chat-main-conversation-area">
-          {/* Chat Header */}
           <header className="chat-room-header">
             <div className="chat-header-left">
               <div className="room-badge-avatar">
@@ -318,7 +357,6 @@ export const AdminChatView: React.FC<AdminChatViewProps> = ({
             </div>
           </header>
 
-          {/* Quick Notice Banner */}
           <div className="chat-context-alert-strip">
             <div className="strip-left">
               <MessageCircle size={15} className="text-blue-600 flex-shrink-0" />
@@ -333,14 +371,14 @@ export const AdminChatView: React.FC<AdminChatViewProps> = ({
             )}
           </div>
 
-          {/* Messages Scroll Area */}
           <div className="chat-messages-scroll-area">
             <div className="chat-date-separator">
-              <span>วันนี้ • 27 กุมภาพันธ์ 2569</span>
+              <span>วันนี้ • {todayFormatted}</span>
             </div>
 
             {roomMessages.map((msg) => {
               const isAdmin = msg.sender === 'admin';
+              const imgSrc = assetUrl(msg.imageUrl);
               return (
                 <div key={msg.id} className={`chat-message-row ${isAdmin ? 'admin-side' : 'resident-side'}`}>
                   {!isAdmin && (
@@ -360,14 +398,14 @@ export const AdminChatView: React.FC<AdminChatViewProps> = ({
                     </div>
 
                     <div className={`msg-content-box ${isAdmin ? 'admin-box' : 'resident-box'}`}>
-                      <p className="msg-text-body">{msg.text}</p>
-                      {msg.imageUrl && (
+                      {msg.text && <p className="msg-text-body">{msg.text}</p>}
+                      {imgSrc && (
                         <div className="msg-attachment-box">
                           <img 
-                            src={msg.imageUrl} 
+                            src={imgSrc} 
                             alt="รูปภาพแนบ" 
                             className="msg-attached-img"
-                            onClick={() => window.open(msg.imageUrl, '_blank')} 
+                            onClick={() => window.open(imgSrc, '_blank')} 
                           />
                         </div>
                       )}
@@ -407,6 +445,7 @@ export const AdminChatView: React.FC<AdminChatViewProps> = ({
               {quickReplies.map((reply, idx) => (
                 <button
                   key={idx}
+                  type="button"
                   onClick={() => handleQuickReply(reply)}
                   className="quick-reply-pill"
                 >
@@ -417,36 +456,50 @@ export const AdminChatView: React.FC<AdminChatViewProps> = ({
           </div>
 
           {/* Attached Image Preview */}
-          {attachedImage && (
+          {attachedImagePreview && (
             <div className="attached-preview-strip">
               <div className="preview-thumb-box">
-                <img src={attachedImage} alt="แนบรูปภาพ" />
+                <img src={attachedImagePreview} alt="แนบรูปภาพ" />
                 <button 
-                  onClick={() => setAttachedImage(null)} 
+                  type="button"
+                  onClick={clearAttachment} 
                   className="remove-attach-btn"
                   title="ลบรูปภาพนี้"
                 >
                   <X size={12} />
                 </button>
               </div>
-              <span className="preview-label">แนบรูปภาพสำเร็จ (คลิกปุ่มส่งเพื่อโพสต์)</span>
+              <span className="preview-label">
+                แนบรูปภาพแล้ว {selectedFile ? `(${selectedFile.name})` : ''} — คลิกปุ่มส่งเพื่อโพสต์
+              </span>
             </div>
           )}
+
+          {/* Hidden File Input */}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            onChange={handleFileChange}
+            style={{ display: 'none' }}
+          />
 
           {/* Chat Input Bar */}
           <div className="chat-input-bar">
             <button
-              onClick={handleMockAttachPhoto}
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
               className="chat-action-tool-btn"
-              title="แนบรูปภาพตัวอย่าง"
+              title="เลือกรูปภาพจากเครื่อง"
             >
               <ImageIcon size={19} />
             </button>
 
             <button
-              onClick={handleMockAttachPhoto}
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
               className="chat-action-tool-btn"
-              title="แนบเอกสาร / ไฟล์"
+              title="แนบไฟล์รูปภาพ"
             >
               <Paperclip size={19} />
             </button>
@@ -458,14 +511,16 @@ export const AdminChatView: React.FC<AdminChatViewProps> = ({
               onChange={(e) => setInputText(e.target.value)}
               onKeyDown={handleKeyPress}
               className="chat-text-input"
+              disabled={isSending}
             />
 
             <button
+              type="button"
               onClick={handleSend}
-              disabled={!inputText.trim() && !attachedImage}
+              disabled={(!inputText.trim() && !attachedImagePreview) || isSending}
               className="chat-send-btn"
             >
-              <span>ส่งข้อความ</span>
+              <span>{isSending ? 'กำลังส่ง...' : 'ส่งข้อความ'}</span>
               <Send size={15} />
             </button>
           </div>
@@ -482,7 +537,6 @@ export const AdminChatView: React.FC<AdminChatViewProps> = ({
             </div>
 
             <div className="drawer-content-scroll">
-              {/* Resident Profile Card */}
               <div className="drawer-section-card">
                 <div className="drawer-avatar-center">
                   <div className="drawer-big-avatar">
@@ -523,7 +577,6 @@ export const AdminChatView: React.FC<AdminChatViewProps> = ({
                 </div>
               </div>
 
-              {/* Quick Actions to Other Admin Modules */}
               <div className="drawer-section-card">
                 <h6 className="section-small-title">การเชื่อมโยงกับระบบหอพัก</h6>
                 <div className="drawer-action-links">
@@ -562,7 +615,6 @@ export const AdminChatView: React.FC<AdminChatViewProps> = ({
                 </div>
               </div>
 
-              {/* Status Snapshot */}
               <div className="drawer-section-card">
                 <h6 className="section-small-title">สถานะปัจจุบันของห้อง {currentConv.roomNumber}</h6>
                 <div className="snapshot-box">

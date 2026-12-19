@@ -3,6 +3,7 @@ import {
   LayoutDashboard,
   DoorClosed,
   Users,
+  ClipboardCheck,
   Receipt,
   Wrench,
   MessageCircle,
@@ -11,7 +12,7 @@ import {
   Bell,
   Search,
   Building,
-  ExternalLink,
+  UserCog,
 } from "lucide-react";
 import type { AdminPage } from "../types";
 
@@ -49,6 +50,16 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
       badge: "108",
     },
     {
+      id: "users" as AdminPage,
+      label: "จัดการผู้ใช้งาน (Users)",
+      icon: UserCog,
+    },
+    {
+      id: "bookings" as AdminPage,
+      label: "ใบจองหอพักนักศึกษา",
+      icon: ClipboardCheck,
+    },
+    {
       id: "billing" as AdminPage,
       label: "ค่าเช่า & ค่าน้ำค่าไฟ",
       icon: Receipt,
@@ -65,6 +76,11 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
       label: "แชทติดต่อผู้พักอาศัย",
       icon: MessageCircle,
       badge: "2 ใหม่",
+    },
+    {
+      id: "notices" as AdminPage,
+      label: "ประกาศ & จัดการพัสดุ",
+      icon: Bell,
     },
     { id: "settings" as AdminPage, label: "ตั้งค่าระบบ", icon: Settings },
   ];

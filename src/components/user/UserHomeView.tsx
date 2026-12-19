@@ -9,7 +9,8 @@ import {
   CheckCircle2, 
   Clock, 
   AlertCircle,
-  Calendar
+  Calendar,
+  ClipboardCheck
 } from 'lucide-react';
 import type { UserPage, Resident, UtilityBill, RepairTicket, UserParcel, DormNotice } from '../../types';
 
@@ -51,7 +52,13 @@ export const UserHomeView: React.FC<UserHomeViewProps> = ({
         </div>
 
         <div className="hero-right-actions">
-          
+          <button 
+            className="hero-action-btn primary"
+            onClick={() => onNavigate('booking')}
+          >
+            <ClipboardCheck size={17} />
+            <span>ใบจองหอพัก</span>
+          </button>
           <button 
             className="hero-action-btn secondary"
             onClick={() => onNavigate('billing')}

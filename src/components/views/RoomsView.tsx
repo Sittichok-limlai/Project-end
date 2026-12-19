@@ -6,13 +6,13 @@ import {
   UserCheck, 
   UserPlus,
   Check, 
-  X,
-  Plus
+  X
 } from 'lucide-react';
 import type { Room, RoomStatus } from '../../types';
 
 export interface ResidentInput {
   residentName: string;
+  studentId?: string;
   phone?: string;
   checkInDate?: string;
 }
@@ -20,7 +20,6 @@ export interface ResidentInput {
 interface RoomsViewProps {
   rooms: Room[];
   onUpdateRoomStatus: (roomId: string, newStatus: RoomStatus) => void;
-  /** เรียกเมื่อเพิ่มผู้พักในห้องว่าง (ฝั่ง parent ควรเปลี่ยนสถานะเป็น occupied ด้วย) */
   onAssignResident: (roomId: string, resident: ResidentInput) => void;
 }
 
@@ -34,12 +33,14 @@ export const RoomsView: React.FC<RoomsViewProps> = ({ rooms, onUpdateRoomStatus,
 
   // ฟอร์มเพิ่มผู้พัก (ใช้เฉพาะห้องว่าง)
   const [assignName, setAssignName] = useState('');
+  const [assignStudentId, setAssignStudentId] = useState('');
   const [assignPhone, setAssignPhone] = useState('');
   const [assignDate, setAssignDate] = useState(todayISO());
   const [assignError, setAssignError] = useState('');
 
   const resetAssignForm = () => {
     setAssignName('');
+    setAssignStudentId('');
     setAssignPhone('');
     setAssignDate(todayISO());
     setAssignError('');
@@ -64,6 +65,7 @@ export const RoomsView: React.FC<RoomsViewProps> = ({ rooms, onUpdateRoomStatus,
     }
     const resident: ResidentInput = {
       residentName: name,
+      studentId: assignStudentId.trim() || undefined,
       phone: assignPhone.trim() || undefined,
       checkInDate: assignDate || undefined,
     };
@@ -77,6 +79,14 @@ export const RoomsView: React.FC<RoomsViewProps> = ({ rooms, onUpdateRoomStatus,
     });
     resetAssignForm();
   };
+
+  // คำนวณสถิติจริงจากฐานข้อมูล
+  const floors = Array.from(new Set(rooms.map((r) => r.floor))).sort((a, b) => a - b);
+  const displayFloors = floors.length > 0 ? floors : [1, 2, 3, 4];
+  const occupiedCount = rooms.filter((r) => r.status === 'occupied').length;
+  const vacantCount = rooms.filter((r) => r.status === 'vacant').length;
+  const cleaningCount = rooms.filter((r) => r.status === 'cleaning').length;
+  const maintenanceCount = rooms.filter((r) => r.status === 'maintenance').length;
 
   const filteredRooms = rooms.filter((room) => {
     if (selectedFloor !== 'all' && room.floor !== selectedFloor) return false;
@@ -105,13 +115,7 @@ export const RoomsView: React.FC<RoomsViewProps> = ({ rooms, onUpdateRoomStatus,
       <div className="view-header-row">
         <div>
           <h2 className="view-title">ผังและสถานะห้องพัก (Room Management)</h2>
-          <p className="view-subtitle">ตรวจสอบและปรับเปลี่ยนสถานะห้องพัก 120 ห้อง อาคาร A</p>
-        </div>
-        <div className="view-header-actions">
-          <button className="add-room-btn">
-            <Plus size={16} />
-            <span>เพิ่มห้องพัก</span>
-          </button>
+          <p className="view-subtitle">ตรวจสอบและปรับเปลี่ยนสถานะห้องพักทั้งหมด {rooms.length} ห้อง อาคาร A</p>
         </div>
       </div>
 
@@ -123,17 +127,20 @@ export const RoomsView: React.FC<RoomsViewProps> = ({ rooms, onUpdateRoomStatus,
             className={`floor-tab ${selectedFloor === 'all' ? 'active' : ''}`}
             onClick={() => setSelectedFloor('all')}
           >
-            ทุกชั้น (120)
+            ทุกชั้น ({rooms.length})
           </button>
-          {[1, 2, 3, 4].map((floor) => (
-            <button
-              key={floor}
-              className={`floor-tab ${selectedFloor === floor ? 'active' : ''}`}
-              onClick={() => setSelectedFloor(floor)}
-            >
-              ชั้น {floor} (30 ห้อง)
-            </button>
-          ))}
+          {displayFloors.map((floor) => {
+            const countInFloor = rooms.filter((r) => r.floor === floor).length;
+            return (
+              <button
+                key={floor}
+                className={`floor-tab ${selectedFloor === floor ? 'active' : ''}`}
+                onClick={() => setSelectedFloor(floor)}
+              >
+                ชั้น {floor} ({countInFloor} ห้อง)
+              </button>
+            );
+          })}
         </div>
 
         {/* Status filters & Search */}
@@ -143,31 +150,31 @@ export const RoomsView: React.FC<RoomsViewProps> = ({ rooms, onUpdateRoomStatus,
               className={`status-chip ${statusFilter === 'all' ? 'active' : ''}`}
               onClick={() => setStatusFilter('all')}
             >
-              ทั้งหมด
+              ทั้งหมด ({rooms.length})
             </button>
             <button
               className={`status-chip occupied ${statusFilter === 'occupied' ? 'active' : ''}`}
               onClick={() => setStatusFilter('occupied')}
             >
-              <span className="dot dot-occupied"></span> พักอยู่ (108)
+              <span className="dot dot-occupied"></span> พักอยู่ ({occupiedCount})
             </button>
             <button
               className={`status-chip vacant ${statusFilter === 'vacant' ? 'active' : ''}`}
               onClick={() => setStatusFilter('vacant')}
             >
-              <span className="dot dot-vacant"></span> ห้องว่าง (8)
+              <span className="dot dot-vacant"></span> ห้องว่าง ({vacantCount})
             </button>
             <button
               className={`status-chip cleaning ${statusFilter === 'cleaning' ? 'active' : ''}`}
               onClick={() => setStatusFilter('cleaning')}
             >
-              <span className="dot dot-cleaning"></span> ทำความสะอาด (3)
+              <span className="dot dot-cleaning"></span> ทำความสะอาด ({cleaningCount})
             </button>
             <button
               className={`status-chip maintenance ${statusFilter === 'maintenance' ? 'active' : ''}`}
               onClick={() => setStatusFilter('maintenance')}
             >
-              <span className="dot dot-maintenance"></span> แจ้งซ่อม (1)
+              <span className="dot dot-maintenance"></span> แจ้งซ่อม ({maintenanceCount})
             </button>
           </div>
 
@@ -280,7 +287,7 @@ export const RoomsView: React.FC<RoomsViewProps> = ({ rooms, onUpdateRoomStatus,
                   </div>
                   <div className="assign-form">
                     <div className="assign-field">
-                      <label className="lbl" htmlFor="assign-name">ชื่อผู้พัก *</label>
+                      <label className="lbl" htmlFor="assign-name">ชื่อ-นามสกุลผู้พัก *</label>
                       <input
                         id="assign-name"
                         type="text"
@@ -291,15 +298,23 @@ export const RoomsView: React.FC<RoomsViewProps> = ({ rooms, onUpdateRoomStatus,
                           setAssignName(e.target.value);
                           if (assignError) setAssignError('');
                         }}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') handleAssignResident();
-                        }}
                       />
                       {assignError && (
                         <div className="assign-error" style={{ color: '#dc2626', fontSize: 12, marginTop: 4 }}>
                           {assignError}
                         </div>
                       )}
+                    </div>
+                    <div className="assign-field">
+                      <label className="lbl" htmlFor="assign-student-id">รหัสนักศึกษา (ใช้สำหรับล็อกอิน)</label>
+                      <input
+                        id="assign-student-id"
+                        type="text"
+                        className="filter-search-input"
+                        placeholder="เช่น 660000000099"
+                        value={assignStudentId}
+                        onChange={(e) => setAssignStudentId(e.target.value)}
+                      />
                     </div>
                     <div className="assign-field">
                       <label className="lbl" htmlFor="assign-phone">เบอร์โทรศัพท์</label>
@@ -363,7 +378,6 @@ export const RoomsView: React.FC<RoomsViewProps> = ({ rooms, onUpdateRoomStatus,
                 <div className="change-title">ปรับเปลี่ยนสถานะห้องพัก:</div>
                 <div className="status-btn-group">
                   {(['occupied', 'vacant', 'cleaning', 'maintenance'] as RoomStatus[]).map((st) => {
-                    // การเปลี่ยนเป็น "มีผู้พักอาศัย" ต้องกรอกชื่อผ่านฟอร์มด้านบนเท่านั้น
                     const needsResident = st === 'occupied' && selectedRoom.status !== 'occupied';
                     return (
                       <button
@@ -373,7 +387,11 @@ export const RoomsView: React.FC<RoomsViewProps> = ({ rooms, onUpdateRoomStatus,
                         className={`status-btn ${st} ${selectedRoom.status === st ? 'current' : ''}`}
                         onClick={() => {
                           onUpdateRoomStatus(selectedRoom.id, st);
-                          setSelectedRoom({ ...selectedRoom, status: st });
+                          setSelectedRoom({
+                            ...selectedRoom,
+                            status: st,
+                            ...(st !== 'occupied' ? { residentName: undefined, phone: undefined, checkInDate: undefined } : {}),
+                          });
                         }}
                       >
                         {selectedRoom.status === st && <Check size={14} className="inline mr-1" />}

@@ -16,11 +16,12 @@ import {
   Info
 } from 'lucide-react';
 import type { ChatMessage, Resident } from '../../types';
+import { upload, assetUrl, ApiError } from '../../api';
 
 interface UserChatViewProps {
   resident: Resident;
   messages: ChatMessage[];
-  onSendMessage: (text: string, imageUrl?: string) => void;
+  onSendMessage: (text: string, imageUrl?: string) => Promise<void> | void;
 }
 
 export const UserChatView: React.FC<UserChatViewProps> = ({
@@ -29,32 +30,54 @@ export const UserChatView: React.FC<UserChatViewProps> = ({
   onSendMessage
 }) => {
   const [inputText, setInputText] = useState('');
-  const [attachedImage, setAttachedImage] = useState<string | null>(null);
-  const [isTyping, setIsTyping] = useState(false);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [attachedImagePreview, setAttachedImagePreview] = useState<string | null>(null);
+  const [isSending, setIsSending] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Filter messages for current resident's room
   const roomMessages = messages.filter(m => m.roomNumber === resident.roomNumber);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [roomMessages, isTyping]);
+  }, [roomMessages]);
 
-  const handleSend = () => {
-    if (!inputText.trim() && !attachedImage) return;
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setSelectedFile(file);
+    setAttachedImagePreview(URL.createObjectURL(file));
+  };
+
+  const clearAttachment = () => {
+    setSelectedFile(null);
+    setAttachedImagePreview(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const handleSend = async () => {
+    if ((!inputText.trim() && !attachedImagePreview) || isSending) return;
     const textToSend = inputText.trim();
-    const imageToSend = attachedImage || undefined;
 
-    onSendMessage(textToSend, imageToSend);
-    setInputText('');
-    setAttachedImage(null);
+    setIsSending(true);
+    try {
+      let finalImageUrl: string | undefined = undefined;
 
-    // Simulate realistic staff typing after resident sends message
-    setIsTyping(true);
-    setTimeout(() => {
-      setIsTyping(false);
-    }, 1800);
+      if (selectedFile) {
+        finalImageUrl = await upload(selectedFile, 'resident');
+      } else if (attachedImagePreview) {
+        finalImageUrl = attachedImagePreview;
+      }
+
+      await onSendMessage(textToSend, finalImageUrl);
+      setInputText('');
+      clearAttachment();
+    } catch (err) {
+      alert(err instanceof ApiError ? err.message : 'ส่งข้อความหรืออัปโหลดรูปภาพไม่สำเร็จ');
+    } finally {
+      setIsSending(false);
+    }
   };
 
   const handleKeyPress = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -68,36 +91,30 @@ export const UserChatView: React.FC<UserChatViewProps> = ({
     {
       icon: Wrench,
       title: 'แจ้งอุปกรณ์ชำรุด',
-      prompt: 'สวัสดีครับพี่เจ้าหน้าที่ อุปกรณ์ในห้อง 101 มีปัญหาต้องการแจ้งช่างเข้ามาซ่อมครับ'
+      prompt: `สวัสดีครับพี่เจ้าหน้าที่ อุปกรณ์ในห้อง ${resident.roomNumber} มีปัญหาต้องการแจ้งช่างเข้ามาซ่อมครับ`
     },
     {
       icon: Package,
       title: 'สอบถามเรื่องพัสดุ',
-      prompt: 'สวัสดีค่ะ ต้องการสอบถามเรื่องพัสดุที่มาส่งวันนี้ ไม่ทราบว่าไปรับที่ห้องธุรการได้ถึงกี่โมงคะ'
+      prompt: `สวัสดีครับ ต้องการสอบถามเรื่องพัสดุของห้อง ${resident.roomNumber} ไม่ทราบว่าไปรับที่ห้องธุรการได้ถึงกี่โมงครับ`
     },
     {
       icon: Receipt,
       title: 'สอบถามบิล / แจ้งโอน',
-      prompt: 'สวัสดีครับ สอบถามเรื่องยอดชำระค่าน้ำค่าไฟเดือนนี้ครับ พอดีแนบสลิปไปแล้วอยากให้ช่วยตรวจสอบยอดครับ'
+      prompt: `สวัสดีครับ สอบถามเรื่องยอดชำระค่าน้ำค่าไฟห้อง ${resident.roomNumber} เดือนนี้ครับ พอดีแนบสลิปไปแล้วอยากให้ช่วยตรวจสอบยอดครับ`
     },
     {
       icon: Key,
       title: 'ลืมกุญแจห้อง',
-      prompt: 'พี่คะ ลืมกุญแจไว้ในห้องพักค่ะ รบกวนขอกุญแจสำรองเปิดห้องหน่อยได้ไหมคะ'
+      prompt: `พี่ครับ ลืมกุญแจไว้ในห้อง ${resident.roomNumber} ครับ รบกวนขอกุญแจสำรองเปิดห้องหน่อยได้ไหมครับ`
     }
   ];
 
-  const handleQuickPromptClick = (promptText: string) => {
-    setInputText(promptText);
-  };
-
-  const handleMockAttachPhoto = () => {
-    const samplePhotos = [
-      'https://images.unsplash.com/photo-1584622650111-993a426fbf0a?auto=format&fit=crop&w=600&q=80',
-      'https://images.unsplash.com/photo-1549465220-1a8b9238cd48?auto=format&fit=crop&w=600&q=80'
-    ];
-    setAttachedImage(samplePhotos[Math.floor(Math.random() * samplePhotos.length)]);
-  };
+  const todayFormatted = new Date().toLocaleDateString('th-TH', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
 
   return (
     <div className="user-chat-page-container">
@@ -165,7 +182,8 @@ export const UserChatView: React.FC<UserChatViewProps> = ({
               return (
                 <button
                   key={i}
-                  onClick={() => handleQuickPromptClick(topic.prompt)}
+                  type="button"
+                  onClick={() => setInputText(topic.prompt)}
                   className="topic-pill-btn"
                 >
                   <Icon size={13} className="text-blue-600 mr-1.5" />
@@ -179,7 +197,7 @@ export const UserChatView: React.FC<UserChatViewProps> = ({
         {/* Messages Container */}
         <div className="user-chat-messages-viewport">
           <div className="chat-date-separator">
-            <span>วันนี้ • 27 กุมภาพันธ์ 2569</span>
+            <span>วันนี้ • {todayFormatted}</span>
           </div>
 
           {/* Welcome Card from Admin */}
@@ -190,7 +208,7 @@ export const UserChatView: React.FC<UserChatViewProps> = ({
             <div className="welcome-text-box">
               <div className="welcome-title">ยินดีต้อนรับสู่ศูนย์บริการแชทหอพัก Rmutt Residence</div>
               <p className="welcome-desc">
-                น้อง <strong>{resident.name}</strong> สามารถพิมพ์สอบถามเรื่องห้องพัก <strong>{resident.roomNumber}</strong>, แจ้งซ่อมบำรุง, ติดตามพัสดุ หรือแจ้งปัญหาฉุกเฉินได้ทันที ข้อความนี้ส่งตรงถึงเคาน์เตอร์ธุรการหอพักครับ
+                คุณ <strong>{resident.name}</strong> สามารถพิมพ์สอบถามเรื่องห้องพัก <strong>{resident.roomNumber}</strong>, แจ้งซ่อมบำรุง, ติดตามพัสดุ หรือแจ้งปัญหาฉุกเฉินได้ทันที ข้อความนี้ส่งตรงถึงเคาน์เตอร์ธุรการหอพักครับ
               </p>
             </div>
           </div>
@@ -198,6 +216,7 @@ export const UserChatView: React.FC<UserChatViewProps> = ({
           {/* Messages */}
           {roomMessages.map((msg) => {
             const isResident = msg.sender === 'resident';
+            const imgSrc = assetUrl(msg.imageUrl);
             return (
               <div 
                 key={msg.id} 
@@ -205,7 +224,7 @@ export const UserChatView: React.FC<UserChatViewProps> = ({
               >
                 {!isResident && (
                   <div className="admin-chat-avatar">
-                    N
+                    R
                   </div>
                 )}
 
@@ -218,14 +237,14 @@ export const UserChatView: React.FC<UserChatViewProps> = ({
                   </div>
 
                   <div className={`user-msg-bubble ${isResident ? 'my-bubble' : 'admin-bubble'}`}>
-                    <p className="bubble-text">{msg.text}</p>
-                    {msg.imageUrl && (
+                    {msg.text && <p className="bubble-text">{msg.text}</p>}
+                    {imgSrc && (
                       <div className="bubble-attachment">
                         <img 
-                          src={msg.imageUrl} 
+                          src={imgSrc} 
                           alt="รูปภาพแนบ" 
                           className="attachment-img"
-                          onClick={() => window.open(msg.imageUrl, '_blank')}
+                          onClick={() => window.open(imgSrc, '_blank')}
                         />
                       </div>
                     )}
@@ -251,44 +270,45 @@ export const UserChatView: React.FC<UserChatViewProps> = ({
             );
           })}
 
-          {/* Realistic Typing Indicator */}
-          {isTyping && (
-            <div className="user-chat-msg-row from-admin">
-              <div className="admin-chat-avatar">N</div>
-              <div className="typing-indicator-box">
-                <span className="typing-dot"></span>
-                <span className="typing-dot"></span>
-                <span className="typing-dot"></span>
-              </div>
-            </div>
-          )}
-
           <div ref={messagesEndRef} />
         </div>
 
         {/* Attachment preview if selected */}
-        {attachedImage && (
+        {attachedImagePreview && (
           <div className="attached-preview-strip">
             <div className="preview-thumb-box">
-              <img src={attachedImage} alt="รูปภาพแนบ" />
+              <img src={attachedImagePreview} alt="รูปภาพแนบ" />
               <button 
-                onClick={() => setAttachedImage(null)} 
+                type="button"
+                onClick={clearAttachment} 
                 className="remove-attach-btn"
                 title="ยกเลิกรูปนี้"
               >
                 <X size={12} />
               </button>
             </div>
-            <span className="preview-label">แนบรูปภาพแล้ว (กดปุ่มส่งเพื่อส่งรูปถึงเจ้าหน้าที่)</span>
+            <span className="preview-label">
+              แนบรูปภาพแล้ว {selectedFile ? `(${selectedFile.name})` : ''} — กดปุ่มส่งเพื่อส่งรูปถึงเจ้าหน้าที่
+            </span>
           </div>
         )}
+
+        {/* Hidden File Input */}
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          onChange={handleFileChange}
+          style={{ display: 'none' }}
+        />
 
         {/* Input Bar */}
         <div className="user-chat-input-bar">
           <button
-            onClick={handleMockAttachPhoto}
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
             className="user-chat-tool-btn"
-            title="แนบรูปถ่ายอุปกรณ์หรือสลิป"
+            title="เลือกรูปถ่ายอุปกรณ์หรือสลิปจากเครื่อง"
           >
             <ImageIcon size={20} />
           </button>
@@ -300,14 +320,16 @@ export const UserChatView: React.FC<UserChatViewProps> = ({
             onChange={(e) => setInputText(e.target.value)}
             onKeyDown={handleKeyPress}
             className="user-chat-input"
+            disabled={isSending}
           />
 
           <button
+            type="button"
             onClick={handleSend}
-            disabled={!inputText.trim() && !attachedImage}
+            disabled={(!inputText.trim() && !attachedImagePreview) || isSending}
             className="user-chat-send-btn"
           >
-            <span>ส่ง</span>
+            <span>{isSending ? 'กำลังส่ง...' : 'ส่ง'}</span>
             <Send size={15} />
           </button>
         </div>

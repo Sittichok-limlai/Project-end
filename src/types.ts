@@ -5,13 +5,17 @@ export type AdminPage =
   | 'dashboard' 
   | 'rooms' 
   | 'residents' 
+  | 'users'
+  | 'bookings'
   | 'billing' 
   | 'repairs' 
   | 'chat'
+  | 'notices'
   | 'settings';
 
 export type UserPage = 
   | 'home' 
+  | 'booking'
   | 'billing' 
   | 'repairs' 
   | 'parcels' 
@@ -79,27 +83,101 @@ export type RepairPriority = 'ด่วนมาก' | 'ปกติ' | 'รอ�
 
 export interface RepairTicket {
   id: string;
+  bookNo?: string;
   ticketNo: string;
   roomNumber: string;
   residentName: string;
+  contactPhone?: string;
   category: 'ระบบประปา/ห้องน้ำ' | 'ระบบไฟฟ้า/ไฟส่องสว่าง' | 'เครื่องปรับอากาศ' | 'เฟอร์นิเจอร์/ประตูหน้าต่าง' | 'อินเทอร์เน็ต';
   title: string;
   description: string;
+  items?: string[];
   priority: RepairPriority;
   status: RepairStatus;
+  preferredDate?: string;
+  preferredTime?: string;
+  entryPermission?: 'owner_open' | 'staff_allowed';
+  receivedBy?: string;
   reportedAt: string;
   technician?: string;
+  repairVisitDate?: string;
+  repairResult?: 'completed' | 'incomplete';
+  incompleteReason?: string;
   completedAt?: string;
+}
+
+export type BookingStatus = 'pending' | 'approved' | 'rejected';
+
+export type SystemUserRole = 'resident' | 'admin' | 'superadmin';
+
+export interface SystemUser {
+  id: string;
+  username: string;
+  fullName: string;
+  role: SystemUserRole;
+  roomNumber?: string;
+  faculty?: string;
+  gender?: 'ชาย' | 'หญิง';
+  phone: string;
+  email: string;
+  emergencyContact?: string;
+  status: 'active' | 'inactive';
+  createdAt: string;
+}
+
+export interface DormBooking {
+  id: string;
+  bookingNo: string;
+  residentId?: string;
+  studentId: string;
+  prefix: 'นาย' | 'นางสาว';
+  firstName: string;
+  lastName: string;
+  age: number;
+  religion: string;
+  yearLevel: number;
+  programYears: number;
+  faculty: string;
+  department: string;
+  major: string;
+  phone: string;
+  houseNo: string;
+  moo: string;
+  village: string;
+  soi: string;
+  road: string;
+  subdistrict: string;
+  district: string;
+  province: string;
+  postalCode: string;
+  occupancyType: 'single' | 'shared';
+  roommateName?: string;
+  isRenewal: boolean;
+  previousRoomNumber?: string;
+  preferredRoomType: string;
+  preferredRoomNumber?: string;
+  bookingFee: number;
+  slipUrl?: string;
+  agreedTerms: boolean;
+  status: BookingStatus;
+  assignedRoomNumber?: string;
+  receivedBy?: string;
+  receivedAt?: string;
+  adminNote?: string;
+  createdAt: string;
 }
 
 export interface DormNotice {
   id: string;
   title: string;
+  body?: string;
+  message?: string;
   type: 'พัสดุมาถึง' | 'แจ้งเตือนบิล' | 'ประกาศซ่อมบำรุง' | 'ทั่วไป';
   target: 'ทั้งหมด' | 'เฉพาะห้อง' | 'ชั้น 1-4';
   sentAt: string;
   readCount: number;
   totalRecipients: number;
+  isRead?: boolean;
 }
 
 export type LineNotice = DormNotice;

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   Package, 
   CheckCircle2, 
@@ -8,6 +8,7 @@ import {
   Check
 } from 'lucide-react';
 import type { UserParcel, Resident } from '../../types';
+import { me } from '../../api';
 
 interface UserParcelsViewProps {
   resident: Resident;
@@ -20,9 +21,31 @@ export const UserParcelsView: React.FC<UserParcelsViewProps> = ({
   parcels,
   onPickupParcel
 }) => {
+  const [localParcels, setLocalParcels] = useState<UserParcel[]>(parcels);
   const [selectedParcelForQr, setSelectedParcelForQr] = useState<UserParcel | null>(null);
 
-  const roomParcels = parcels.filter(p => p.roomNumber === resident.roomNumber);
+  useEffect(() => {
+    setLocalParcels(parcels);
+  }, [parcels]);
+
+  useEffect(() => {
+    me.parcels()
+      .then((list) => setLocalParcels(list))
+      .catch(() => {});
+  }, [resident.id]);
+
+  const handleConfirmPickup = (parcel: UserParcel) => {
+    onPickupParcel(parcel.id);
+    setLocalParcels((prev) =>
+      prev.map((item) =>
+        item.id === parcel.id
+          ? { ...item, status: 'picked_up', pickedUpAt: 'เมื่อสักครู่' }
+          : item
+      )
+    );
+  };
+
+  const roomParcels = localParcels.filter(p => p.roomNumber === resident.roomNumber);
   const readyParcels = roomParcels.filter(p => p.status === 'ready_for_pickup');
   const pickedUpParcels = roomParcels.filter(p => p.status === 'picked_up');
 
@@ -62,20 +85,31 @@ export const UserParcelsView: React.FC<UserParcelsViewProps> = ({
                 <div className="parcel-main-info">
                   <div className="parcel-carrier-name">
                     <span className="w-2 h-2 rounded-full bg-blue-600 inline-block mr-1"></span>
-                    พัสดุถึงหอพักแล้ว (รอรับที่ห้องธุรการ)
+                    {p.carrier ? `พัสดุ (${p.carrier}) ถึงหอพักแล้ว` : 'พัสดุถึงหอพักแล้ว (รอรับที่ห้องธุรการ)'}
                   </div>
                   <div className="parcel-track-code">รหัสพัสดุ: {p.trackingNumber}</div>
                   <div className="parcel-arrived-time">ส่งถึงหอพักเมื่อ: {p.arrivedAt}</div>
                 </div>
-                <div className="parcel-actions">
-                  
+                <div className="parcel-actions" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <button
+                    type="button"
+                    className="add-room-btn secondary"
+                    style={{ padding: '6px 12px', fontSize: '12px' }}
+                    onClick={() => setSelectedParcelForQr(p)}
+                    title="แสดง QR Code สำหรับรับพัสดุ"
+                  >
+                    <QrCode size={14} />
+                    <span>แสดง QR</span>
+                  </button>
+
+                  <button
+                    type="button"
                     className="btn-mark-pickup"
                     onClick={() => {
-                      onPickupParcel(p.id);
+                      handleConfirmPickup(p);
                       alert(`บันทึกรับพัสดุ ${p.trackingNumber} เรียบร้อยแล้ว`);
                     }}
-                    title="จำลองรับพัสดุแล้ว"
+                    title="ยืนยันรับพัสดุแล้ว"
                   >
                     <Check size={14} />
                   </button>
@@ -99,7 +133,9 @@ export const UserParcelsView: React.FC<UserParcelsViewProps> = ({
                   <CheckCircle2 size={20} className="text-gray-400" />
                 </div>
                 <div className="parcel-main-info">
-                  <div className="parcel-carrier-name text-gray-600">พัสดุถึงหอพักและรับเรียบร้อยแล้ว</div>
+                  <div className="parcel-carrier-name text-gray-600">
+                    {p.carrier ? `พัสดุ (${p.carrier}) รับเรียบร้อยแล้ว` : 'พัสดุถึงหอพักและรับเรียบร้อยแล้ว'}
+                  </div>
                   <div className="parcel-track-code text-gray-500">รหัสพัสดุ: {p.trackingNumber}</div>
                   <div className="parcel-arrived-time">รับแล้วเมื่อ: {p.pickedUpAt || 'เร็วๆ นี้'}</div>
                 </div>
@@ -146,8 +182,9 @@ export const UserParcelsView: React.FC<UserParcelsViewProps> = ({
               <button
                 className="add-room-btn mr-2"
                 onClick={() => {
-                  onPickupParcel(selectedParcelForQr.id);
+                  handleConfirmPickup(selectedParcelForQr);
                   setSelectedParcelForQr(null);
+                  alert(`บันทึกรับพัสดุ ${selectedParcelForQr.trackingNumber} เรียบร้อยแล้ว`);
                 }}
               >
                 <Check size={16} />

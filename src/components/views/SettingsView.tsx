@@ -1,18 +1,63 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Save, CheckCircle, Building, CreditCard } from 'lucide-react';
+import { admin, ApiError } from '../../api';
 
 export const SettingsView: React.FC = () => {
-  const [elecRate, setElecRate] = useState('8.00');
-  const [waterRate, setWaterRate] = useState('18.00');
+  const [elecRate, setElecRate] = useState('8');
+  const [waterRate, setWaterRate] = useState('18');
   const [commonFee, setCommonFee] = useState('300');
   const [dormName, setDormName] = useState('หอพักนักศึกษา Rmutt Residence (อาคาร A)');
   const [promptPay, setPromptPay] = useState('0105556098765');
+  const [contactPhone, setContactPhone] = useState('02 123 4567');
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
 
-  const handleSave = (e: React.FormEvent) => {
+  // โหลดค่าการตั้งค่าปัจจุบันจากฐานข้อมูล MySQL
+  useEffect(() => {
+    admin.settings()
+      .then((s) => {
+        setElecRate(String(s.elecRate));
+        setWaterRate(String(s.waterRate));
+        setCommonFee(String(s.commonFee));
+        setDormName(s.dormName);
+        setPromptPay(s.promptPayId);
+        setContactPhone(s.contactPhone);
+      })
+      .catch((err) => {
+        console.error('โหลดการตั้งค่าไม่สำเร็จ:', err);
+      })
+      .finally(() => {
+        setIsLoading(false);
+      });
+  }, []);
+
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSavedSuccess(true);
-    setTimeout(() => setSavedSuccess(false), 3000);
+    setIsSaving(true);
+    setSavedSuccess(false);
+    try {
+      const updated = await admin.saveSettings({
+        elecRate: Number(elecRate),
+        waterRate: Number(waterRate),
+        commonFee: Number(commonFee),
+        dormName: dormName.trim(),
+        promptPayId: promptPay.trim(),
+        contactPhone: contactPhone.trim(),
+      });
+      setElecRate(String(updated.elecRate));
+      setWaterRate(String(updated.waterRate));
+      setCommonFee(String(updated.commonFee));
+      setDormName(updated.dormName);
+      setPromptPay(updated.promptPayId);
+      setContactPhone(updated.contactPhone);
+      setSavedSuccess(true);
+      setTimeout(() => setSavedSuccess(false), 3000);
+    } catch (err) {
+      alert(err instanceof ApiError ? err.message : 'บันทึกการตั้งค่าไม่สำเร็จ');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -27,7 +72,7 @@ export const SettingsView: React.FC = () => {
       {savedSuccess && (
         <div className="success-banner mb-4">
           <CheckCircle size={18} />
-          <span>บันทึกการตั้งค่าระบบเรียบร้อยแล้ว มีผลกับรอบบิลถัดไป</span>
+          <span>บันทึกการตั้งค่าระบบลงฐานข้อมูลเรียบร้อยแล้ว มีผลกับรอบบิลถัดไปทันที</span>
         </div>
       )}
 
@@ -47,9 +92,11 @@ export const SettingsView: React.FC = () => {
             <input
               type="number"
               step="0.5"
+              min="0"
               value={elecRate}
               onChange={(e) => setElecRate(e.target.value)}
               className="form-input"
+              disabled={isLoading}
               required
             />
           </div>
@@ -59,9 +106,11 @@ export const SettingsView: React.FC = () => {
             <input
               type="number"
               step="0.5"
+              min="0"
               value={waterRate}
               onChange={(e) => setWaterRate(e.target.value)}
               className="form-input"
+              disabled={isLoading}
               required
             />
           </div>
@@ -70,9 +119,11 @@ export const SettingsView: React.FC = () => {
             <label>ค่าบำรุงรักษาส่วนกลาง (บาท ต่อ เดือน):</label>
             <input
               type="number"
+              min="0"
               value={commonFee}
               onChange={(e) => setCommonFee(e.target.value)}
               className="form-input"
+              disabled={isLoading}
               required
             />
           </div>
@@ -95,6 +146,7 @@ export const SettingsView: React.FC = () => {
               value={dormName}
               onChange={(e) => setDormName(e.target.value)}
               className="form-input"
+              disabled={isLoading}
               required
             />
           </div>
@@ -106,6 +158,7 @@ export const SettingsView: React.FC = () => {
               value={promptPay}
               onChange={(e) => setPromptPay(e.target.value)}
               className="form-input"
+              disabled={isLoading}
               required
             />
           </div>
@@ -114,16 +167,19 @@ export const SettingsView: React.FC = () => {
             <label>เบอร์โทรติดต่อเจ้าหน้าที่ (แสดงหน้าล็อกอิน):</label>
             <input
               type="text"
-              defaultValue="02 123 4567"
+              value={contactPhone}
+              onChange={(e) => setContactPhone(e.target.value)}
               className="form-input"
+              disabled={isLoading}
+              required
             />
           </div>
         </div>
 
         <div className="settings-footer-actions">
-          <button type="submit" className="add-room-btn">
+          <button type="submit" className="add-room-btn" disabled={isLoading || isSaving}>
             <Save size={16} />
-            <span>บันทึกการตั้งค่า</span>
+            <span>{isSaving ? 'กำลังบันทึก...' : 'บันทึกการตั้งค่า'}</span>
           </button>
         </div>
       </form>

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { 
   Home, 
+  ClipboardCheck,
   Receipt, 
   Wrench, 
   Package, 
@@ -49,6 +50,7 @@ export const UserLayout: React.FC<UserLayoutProps> = ({
 
   const menuItems = [
     { id: 'home' as UserPage, label: 'หน้าหลักและภาพรวม', icon: Home },
+    { id: 'booking' as UserPage, label: 'ใบจองหอพักนักศึกษา', icon: ClipboardCheck },
     { 
       id: 'billing' as UserPage, 
       label: 'ค่าเช่า & ค่าน้ำ-ไฟ', 

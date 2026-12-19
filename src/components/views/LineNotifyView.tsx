@@ -1,57 +1,98 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   Package, 
   Send, 
   CheckCircle, 
   Radio
 } from 'lucide-react';
-import { initialNotices } from '../../mockData';
-import type { LineNotice } from '../../types';
+import type { DormNotice } from '../../types';
+import { admin, ApiError } from '../../api';
 
 export const LineNotifyView: React.FC = () => {
-  const [notices, setNotices] = useState<LineNotice[]>(initialNotices);
-  const [parcelRoom, setParcelRoom] = useState('102');
-  const [parcelTracking, setParcelTracking] = useState('TH0492817281');
+  const [notices, setNotices] = useState<DormNotice[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+
+  // ฟอร์มแจ้งเตือนพัสดุ
+  const [parcelRoom, setParcelRoom] = useState('101');
+  const [parcelTracking, setParcelTracking] = useState('');
+  const [parcelCarrier, setParcelCarrier] = useState('Kerry / Flash / ไปรษณีย์');
+  const [isSendingParcel, setIsSendingParcel] = useState(false);
   const [parcelSuccess, setParcelSuccess] = useState(false);
 
+  // ฟอร์มบรอดแคสต์ประกาศข่าวสาร
   const [broadcastTitle, setBroadcastTitle] = useState('');
   const [broadcastMessage, setBroadcastMessage] = useState('');
   const [broadcastTarget, setBroadcastTarget] = useState<'ทั้งหมด' | 'เฉพาะห้อง' | 'ชั้น 1-4'>('ทั้งหมด');
+  const [targetRoomNumber, setTargetRoomNumber] = useState('');
+  const [isSendingBroadcast, setIsSendingBroadcast] = useState(false);
   const [broadcastSuccess, setBroadcastSuccess] = useState(false);
 
-  const handleSendParcelNotice = (e: React.FormEvent) => {
-    e.preventDefault();
-    const newNotice: LineNotice = {
-      id: `not-${Date.now()}`,
-      title: `พัสดุมาถึงหอพักแล้ว (${parcelTracking}) รอรับที่ห้องธุรการ ชั้น 1`,
-      type: 'พัสดุมาถึง',
-      target: 'เฉพาะห้อง',
-      sentAt: 'เมื่อสักครู่',
-      readCount: 1,
-      totalRecipients: 1,
-    };
-    setNotices([newNotice, ...notices]);
-    setParcelSuccess(true);
-    setTimeout(() => setParcelSuccess(false), 4000);
+  const loadNotices = async () => {
+    try {
+      const list = await admin.notices();
+      setNotices(list);
+    } catch (err) {
+      console.error('โหลดประกาศไม่สำเร็จ:', err);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
-  const handleSendBroadcast = (e: React.FormEvent) => {
+  useEffect(() => {
+    loadNotices();
+  }, []);
+
+  const handleSendParcelNotice = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!parcelRoom.trim() || !parcelTracking.trim()) return;
+
+    setIsSendingParcel(true);
+    setParcelSuccess(false);
+    try {
+      await admin.addParcel(
+        parcelRoom.trim(),
+        parcelTracking.trim(),
+        parcelCarrier.trim() || undefined
+      );
+      await loadNotices();
+      setParcelTracking('');
+      setParcelSuccess(true);
+      setTimeout(() => setParcelSuccess(false), 4000);
+    } catch (err) {
+      alert(err instanceof ApiError ? err.message : 'บันทึกพัสดุไม่สำเร็จ กรุณาตรวจสอบเลขห้อง');
+    } finally {
+      setIsSendingParcel(false);
+    }
+  };
+
+  const handleSendBroadcast = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!broadcastTitle.trim()) return;
-    const newNotice: LineNotice = {
-      id: `not-${Date.now()}`,
-      title: broadcastTitle,
-      type: 'ทั่วไป',
-      target: broadcastTarget,
-      sentAt: 'เมื่อสักครู่',
-      readCount: 0,
-      totalRecipients: broadcastTarget === 'ทั้งหมด' ? 108 : 30,
-    };
-    setNotices([newNotice, ...notices]);
-    setBroadcastTitle('');
-    setBroadcastMessage('');
-    setBroadcastSuccess(true);
-    setTimeout(() => setBroadcastSuccess(false), 4000);
+    if (broadcastTarget === 'เฉพาะห้อง' && !targetRoomNumber.trim()) {
+      alert('กรุณากรอกเลขห้องเป้าหมาย');
+      return;
+    }
+
+    setIsSendingBroadcast(true);
+    setBroadcastSuccess(false);
+    try {
+      const created = await admin.broadcast(
+        broadcastTitle.trim(),
+        broadcastTarget,
+        broadcastMessage.trim() || undefined,
+        broadcastTarget === 'เฉพาะห้อง' ? targetRoomNumber.trim() : undefined
+      );
+      setNotices((prev) => [created, ...prev]);
+      setBroadcastTitle('');
+      setBroadcastMessage('');
+      setTargetRoomNumber('');
+      setBroadcastSuccess(true);
+      setTimeout(() => setBroadcastSuccess(false), 4000);
+    } catch (err) {
+      alert(err instanceof ApiError ? err.message : 'เผยแพร่ประกาศไม่สำเร็จ');
+    } finally {
+      setIsSendingBroadcast(false);
+    }
   };
 
   return (
@@ -59,12 +100,12 @@ export const LineNotifyView: React.FC = () => {
       {/* View Header */}
       <div className="view-header-row">
         <div>
-          <h2 className="view-title">ศูนย์แจ้งเตือนผ่าน LINE Official Account</h2>
-          <p className="view-subtitle">เชื่อมต่อ API LINE Messaging ส่งบิลค่าเช่า แจ้งเตือนพัสดุ และประกาศข่าวสารแบบเรียลไทม์</p>
+          <h2 className="view-title">ศูนย์ประกาศข่าวสารและแจ้งเตือน (Notices & Parcel Alert)</h2>
+          <p className="view-subtitle">บันทึกพัสดุเข้าห้องพัก และเผยแพร่ประกาศข่าวสารไปยังพอร์ทัลของนักศึกษาแบบเรียลไทม์</p>
         </div>
         <div className="line-connection-status-pill">
           <span className="live-dot"></span>
-          <span>LINE OA: @niva_residence (เชื่อมต่อพร้อมใช้งาน)</span>
+          <span>RMUTT Residence Portal · เชื่อมต่อฐานข้อมูลพร้อมใช้งาน</span>
         </div>
       </div>
 
@@ -76,57 +117,58 @@ export const LineNotifyView: React.FC = () => {
             <div className="box-header">
               <div className="box-title-with-icon">
                 <Package className="text-blue-600" size={20} />
-                <h3 className="box-title">แจ้งเตือนพัสดุมาถึง (Smart Parcel Alert)</h3>
+                <h3 className="box-title">บันทึกและแจ้งเตือนพัสดุมาถึง (Smart Parcel Alert)</h3>
               </div>
             </div>
-            <p className="box-sub mb-4">ส่ง Push Notification พร้อมภาพสลิป/หมายเลขพัสดุไปยัง LINE OA นักศึกษาโดยตรง</p>
+            <p className="box-sub mb-4">บันทึกรายการพัสดุเข้าสู่ระบบของห้องพักเพื่อให้ผู้พักอาศัยมารับที่สำนักงาน</p>
 
             {parcelSuccess && (
               <div className="success-banner">
                 <CheckCircle size={18} />
-                <span>ส่งข้อความแจ้งเตือนพัสดุไปยัง LINE ห้อง {parcelRoom} เรียบร้อยแล้ว!</span>
+                <span>บันทึกพัสดุและส่งแจ้งเตือนไปยังห้อง {parcelRoom} เรียบร้อยแล้ว!</span>
               </div>
             )}
 
             <form onSubmit={handleSendParcelNotice} className="parcel-form">
               <div className="form-row-2">
                 <div className="form-group">
-                  <label>เลขห้องพักผู้รับ:</label>
+                  <label>เลขห้องพักผู้รับ *</label>
                   <input
                     type="text"
                     value={parcelRoom}
                     onChange={(e) => setParcelRoom(e.target.value)}
-                    placeholder="เช่น 102, 205..."
+                    placeholder="เช่น 101, 205..."
                     className="form-input"
                     required
                   />
                 </div>
                 <div className="form-group">
-                  <label>สถานะพัสดุ:</label>
+                  <label>บริษัทขนส่ง</label>
                   <input
                     type="text"
-                    value="ถึงหอพักแล้ว (รอรับที่ห้องธุรการ ชั้น 1)"
-                    readOnly
-                    className="form-input bg-slate-50 text-blue-700 font-semibold"
+                    value={parcelCarrier}
+                    onChange={(e) => setParcelCarrier(e.target.value)}
+                    placeholder="เช่น Flash, Kerry, J&T..."
+                    className="form-input"
                   />
                 </div>
               </div>
 
               <div className="form-group">
-                <label>หมายเลขพัสดุ (Tracking No.):</label>
+                <label>หมายเลขพัสดุ (Tracking No.) *</label>
                 <input
                   type="text"
                   value={parcelTracking}
                   onChange={(e) => setParcelTracking(e.target.value)}
-                  placeholder="กรอกเลขแทร็กกิ้งพัสดุ..."
+                  placeholder="กรอกเลขแทร็กกิ้งพัสดุ เช่น TH0492817281..."
                   className="form-input"
                   required
                 />
               </div>
 
-              <button type="submit" className="line-send-btn">
+              <button type="submit" className="line-send-btn" disabled={isSendingParcel}>
                 <Send size={16} />
-                <span>ส่งการแจ้งเตือนพัสดุผ่าน LINE</span>
+                <span>{isSendingParcel ? 'กำลังบันทึกพัสดุ...' : 'บันทึกพัสดุและส่งแจ้งเตือน'}</span>
               </button>
             </form>
           </div>
@@ -136,21 +178,21 @@ export const LineNotifyView: React.FC = () => {
             <div className="box-header">
               <div className="box-title-with-icon">
                 <Radio className="text-blue-600" size={20} />
-                <h3 className="box-title">บรอดแคสต์ประกาศหอพัก (Broadcast Notice)</h3>
+                <h3 className="box-title">เผยแพร่ประกาศข่าวสารหอพัก (Broadcast Notice)</h3>
               </div>
             </div>
-            <p className="box-sub mb-4">ส่งข้อความแจ้งเตือนสำคัญหรือข่าวด่วนไปยังนักศึกษาทุกคนในหอพัก</p>
+            <p className="box-sub mb-4">ส่งประกาศแจ้งเตือนสำคัญหรือข่าวสารหอพักไปยังนักศึกษา</p>
 
             {broadcastSuccess && (
               <div className="success-banner">
                 <CheckCircle size={18} />
-                <span>บรอดแคสต์ข้อความไปยังนักศึกษา {broadcastTarget === 'ทั้งหมด' ? '108 คน' : 'ตามกลุ่มเป้าหมาย'} สำเร็จ!</span>
+                <span>เผยแพร่ประกาศไปยังกลุ่มเป้าหมาย "{broadcastTarget}" ลงฐานข้อมูลเรียบร้อยแล้ว!</span>
               </div>
             )}
 
             <form onSubmit={handleSendBroadcast} className="broadcast-form">
               <div className="form-group">
-                <label>หัวข้อประกาศ:</label>
+                <label>หัวข้อประกาศ *</label>
                 <input
                   type="text"
                   value={broadcastTitle}
@@ -162,12 +204,12 @@ export const LineNotifyView: React.FC = () => {
               </div>
 
               <div className="form-group">
-                <label>เนื้อหาข้อความประกาศ:</label>
+                <label>เนื้อหารายละเอียดประกาศ</label>
                 <textarea
                   rows={3}
                   value={broadcastMessage}
                   onChange={(e) => setBroadcastMessage(e.target.value)}
-                  placeholder="พิมพ์รายละเอียดประกาศที่จะส่งเข้าช่องแชท LINE OA..."
+                  placeholder="พิมพ์รายละเอียดประกาศที่จะแสดงในหน้าข่าวสารของนักศึกษา..."
                   className="form-input textarea"
                 />
               </div>
@@ -189,9 +231,23 @@ export const LineNotifyView: React.FC = () => {
                 </div>
               </div>
 
-              <button type="submit" className="line-send-btn secondary">
+              {broadcastTarget === 'เฉพาะห้อง' && (
+                <div className="form-group">
+                  <label>ระบุเลขห้องเป้าหมาย *</label>
+                  <input
+                    type="text"
+                    value={targetRoomNumber}
+                    onChange={(e) => setTargetRoomNumber(e.target.value)}
+                    placeholder="เช่น 101"
+                    className="form-input"
+                    required
+                  />
+                </div>
+              )}
+
+              <button type="submit" className="line-send-btn secondary" disabled={isSendingBroadcast}>
                 <Send size={16} />
-                <span>ส่งบรอดแคสต์ประกาศ</span>
+                <span>{isSendingBroadcast ? 'กำลังเผยแพร่ประกาศ...' : 'เผยแพร่ประกาศข่าวสาร'}</span>
               </button>
             </form>
           </div>
@@ -201,27 +257,36 @@ export const LineNotifyView: React.FC = () => {
         <div className="line-history-col">
           <div className="content-box">
             <div className="box-header">
-              <h3 className="box-title">ประวัติการส่งแจ้งเตือนล่าสุด</h3>
+              <h3 className="box-title">ประวัติประกาศและแจ้งเตือนทั้งหมด ({notices.length})</h3>
             </div>
-            <p className="box-sub mb-4">รายการแจ้งเตือนและสถิติการเปิดอ่านของนักศึกษา</p>
+            <p className="box-sub mb-4">รายการที่บันทึกในระบบและแสดงผลบนหน้าพอร์ทัลของนักศึกษา</p>
 
-            <div className="notice-history-list">
-              {notices.map((n) => (
-                <div key={n.id} className="notice-history-item">
-                  <div className="notice-item-top">
-                    <span className={`notice-type-pill ${n.type}`}>{n.type}</span>
-                    <span className="notice-time">{n.sentAt}</span>
-                  </div>
-                  <div className="notice-item-title">{n.title}</div>
-                  <div className="notice-item-footer">
-                    <span>กลุ่มเป้าหมาย: <strong>{n.target}</strong></span>
-                    <span className="notice-read-stat">
-                      เปิดอ่านแล้ว {n.readCount}/{n.totalRecipients} คน ({Math.round((n.readCount / n.totalRecipients) * 100)}%)
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
+            {isLoading ? (
+              <div className="text-sm text-slate-500 py-4 text-center">กำลังโหลดรายการประกาศ...</div>
+            ) : notices.length === 0 ? (
+              <div className="text-sm text-slate-500 py-4 text-center">ยังไม่มีรายการประกาศในระบบ</div>
+            ) : (
+              <div className="notice-history-list">
+                {notices.map((n) => {
+                  const pct = n.totalRecipients > 0 ? Math.round((n.readCount / n.totalRecipients) * 100) : 0;
+                  return (
+                    <div key={n.id} className="notice-history-item">
+                      <div className="notice-item-top">
+                        <span className={`notice-type-pill ${n.type}`}>{n.type}</span>
+                        <span className="notice-time">{n.sentAt}</span>
+                      </div>
+                      <div className="notice-item-title">{n.title}</div>
+                      <div className="notice-item-footer">
+                        <span>กลุ่มเป้าหมาย: <strong>{n.target}</strong></span>
+                        <span className="notice-read-stat">
+                          เปิดอ่านแล้ว {n.readCount}/{n.totalRecipients} คน ({pct}%)
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       </div>
